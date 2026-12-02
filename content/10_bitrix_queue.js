@@ -212,12 +212,53 @@ setInterval(() => {
     } catch (e) {}
 }, 3000);
 
+async function waitForBitrixChatHistoryLoaded(cardId, gen, maxWaitMs = 6000) {
+    const start = Date.now();
+    let lastSig = '';
+    let stableSince = 0;
+
+    while (Date.now() - start < maxWaitMs) {
+        ensureQueueActive(gen);
+        const msgs = findAllInAnyDocument('[data-testid="im-message-base-root"], .bx-im-message-base__wrap')
+            .filter(isVisible);
+        const loading = findAllInAnyDocument('.bx-im-dialog-chat__loader, .bx-im-message-list__loader, [class*="--loading"]')
+            .filter(isVisible);
+
+        const lastMsg = msgs.length ? msgs[msgs.length - 1] : null;
+        const lastId = lastMsg ? (lastMsg.getAttribute('data-id') || '') : '';
+        const sig = `${msgs.length}:${lastId}:${loading.length}`;
+
+        if (msgs.length > 0 && loading.length === 0) {
+            if (sig === lastSig) {
+                if (!stableSince) stableSince = Date.now();
+                if (Date.now() - stableSince >= 450) {
+                    console.log(`[Бот Bitrix] [Заявка ${cardId}] История чата загружена (${msgs.length} сообщений).`);
+                    return true;
+                }
+            } else {
+                lastSig = sig;
+                stableSince = Date.now();
+            }
+        } else {
+            lastSig = sig;
+            stableSince = 0;
+        }
+
+        await queueSleep(250, gen);
+    }
+
+    const finalCount = findAllInAnyDocument('[data-testid="im-message-base-root"], .bx-im-message-base__wrap')
+        .filter(isVisible).length;
+    console.log(`[Бот Bitrix] [Заявка ${cardId}] Ожидание истории завершено (сообщений: ${finalCount}).`);
+    return finalCount > 0;
+}
+
 function hasSelfMessagesInBitrixChat() {
     const selfMsgs = findAllInAnyDocument(
-        '.bx-im-message-base__wrap.--self, .bx-im-message-list-author-group__container.--self'
+        '.bx-im-message-base__wrap.--self, .bx-im-message-list-author-group__container.--self, [data-testid="im-message-base-root"].--self'
     ).filter(isVisible);
 
-    return selfMsgs.some(msg => {
+    const hasValidSelf = selfMsgs.some(msg => {
         if (msg.querySelector('.bx-im-message-status__icon.--lock, [class*="--lock"]')) {
             return false;
         }
@@ -228,14 +269,25 @@ function hasSelfMessagesInBitrixChat() {
         }
         return true;
     });
+    if (hasValidSelf) return true;
+
+    const allMsgs = findAllInAnyDocument('[data-testid="im-message-base-root"], .bx-im-message-base__wrap')
+        .filter(isVisible);
+    return allMsgs.some(msg => {
+        const txt = (msg.innerText || msg.textContent || '').trim();
+        if (!txt) return false;
+        if (/===\s*Исходящее сообщение/i.test(txt)) return true;
+        if (/Суфиярова Алина/i.test(txt) && !/переадресовал диалог на\s*Алина Суфиярова/i.test(txt)) return true;
+        return false;
+    });
 }
 
 function hasOutgoingBitrixSmsInChat() {
-    const opponentMsgs = findAllInAnyDocument(
-        '.bx-im-message-base__wrap.--opponent, [data-testid="im-message-base-root"].--opponent'
+    const msgs = findAllInAnyDocument(
+        '.bx-im-message-base__wrap.--opponent, [data-testid="im-message-base-root"].--opponent, [data-testid="im-message-base-root"], .bx-im-message-base__wrap'
     ).filter(isVisible);
 
-    return opponentMsgs.some(msg => {
+    return msgs.some(msg => {
         const txt = (msg.innerText || msg.textContent || '');
         return /===\s*Исходящее сообщение,\s*автор:\s*Битрикс24/i.test(txt);
     });
@@ -561,7 +613,7 @@ function askTouch1SendConfirmation(cardId, titleText, gen) {
             'position:fixed',
             'left:20px',
             'top:25%',
-            'width:320px',
+            'width:330px',
             'z-index:2147483647',
             'background:#1c2129',
             'color:#fff',
@@ -577,15 +629,20 @@ function askTouch1SendConfirmation(cardId, titleText, gen) {
         const targetText = targetLabels[currentTarget] || '3 касание';
 
         box.innerHTML = `
-            <div style="font-weight:700;font-size:14px;margin-bottom:6px;">1 касание — делать рассылку?</div>
+            <div style="font-weight:700;font-size:14px;margin-bottom:6px;">1 касание — ожидание действия</div>
             <div style="font-size:12px;color:#cbd5e1;margin-bottom:8px;word-break:break-word;">${(titleText || cardId || '').replace(/</g, '&lt;')}</div>
-            <div style="font-size:11px;color:#93c5fd;margin-bottom:10px;">После отправки → <b>${targetText}</b></div>
+            <div style="font-size:11px;color:#93c5fd;margin-bottom:10px;">Enter → отправить и перевести в <b>${targetText}</b></div>
             <div style="display:flex;gap:8px;margin-bottom:8px;">
-                <button id="elki-confirm-yes" type="button" style="flex:1;padding:8px;border:none;border-radius:6px;background:#25D366;color:#fff;font-weight:700;cursor:pointer;">Да (Enter)</button>
-                <button id="elki-confirm-no" type="button" style="flex:1;padding:8px;border:none;border-radius:6px;background:#ef4444;color:#fff;font-weight:700;cursor:pointer;">Нет (Esc)</button>
+                <button id="elki-confirm-yes" type="button" style="flex:1;padding:8px;border:none;border-radius:6px;background:#25D366;color:#fff;font-weight:700;cursor:pointer;">Отправить (Enter)</button>
+                <button id="elki-confirm-no" type="button" style="flex:1;padding:8px;border:none;border-radius:6px;background:#475569;color:#fff;font-weight:700;cursor:pointer;">Пропустить (Esc)</button>
             </div>
-            <button id="elki-confirm-close-deal" type="button" style="width:100%;padding:7px 8px;margin-bottom:8px;border:1px solid #7f1d1d;border-radius:6px;background:#450a0a;color:#fecaca;font-weight:700;font-size:12px;cursor:pointer;">Нет и закрыть (Ctrl+Esc)</button>
-            <div style="font-size:11px;color:#94a3b8;">Enter — отправить · Esc — пропустить · Ctrl+Esc — закрыть сделку</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
+                <button id="elki-t1-stage-1" type="button" style="padding:6px 8px;border:1px solid #334155;border-radius:6px;background:#0f172a;color:#e2e8f0;font-weight:600;font-size:11px;cursor:pointer;">Без ответа → 1 кас. (Ctrl+1)</button>
+                <button id="elki-t1-stage-2" type="button" style="padding:6px 8px;border:1px solid #334155;border-radius:6px;background:#0f172a;color:#e2e8f0;font-weight:600;font-size:11px;cursor:pointer;">Без ответа → 2 кас. (Ctrl+2)</button>
+                <button id="elki-t1-stage-3" type="button" style="padding:6px 8px;border:1px solid #334155;border-radius:6px;background:#0f172a;color:#e2e8f0;font-weight:600;font-size:11px;cursor:pointer;">Без ответа → 3 кас. (Ctrl+3)</button>
+                <button id="elki-t1-stage-4" type="button" style="padding:6px 8px;border:1px solid #7f1d1d;border-radius:6px;background:#450a0a;color:#fecaca;font-weight:600;font-size:11px;cursor:pointer;">Без ответа → Закрыто (Ctrl+4)</button>
+            </div>
+            <div style="font-size:11px;color:#94a3b8;">Enter — отправить · Esc — пропустить · Ctrl+1..4 — без ответа в стадию</div>
         `;
 
         (document.body || document.documentElement).appendChild(box);
@@ -617,18 +674,40 @@ function askTouch1SendConfirmation(cardId, titleText, gen) {
                 finish(null);
                 return;
             }
+            if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+                if (e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1') {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    finish({ action: 'no_reply_stage', stage: 'touch1' });
+                    return;
+                }
+                if (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2') {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    finish({ action: 'no_reply_stage', stage: 'touch2' });
+                    return;
+                }
+                if (e.code === 'Digit3' || e.code === 'Numpad3' || e.key === '3') {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    finish({ action: 'no_reply_stage', stage: 'touch3' });
+                    return;
+                }
+                if (e.code === 'Digit4' || e.code === 'Numpad4' || e.key === '4') {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    finish({ action: 'no_reply_stage', stage: 'close' });
+                    return;
+                }
+            }
             if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter') {
                 e.preventDefault();
                 e.stopImmediatePropagation();
-                finish(true);
+                finish({ action: 'send' });
             } else if (e.key === 'Escape' || e.code === 'Escape') {
                 e.preventDefault();
                 e.stopImmediatePropagation();
-                if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
-                    finish('close_deal');
-                } else {
-                    finish('skip');
-                }
+                finish({ action: 'skip' });
             }
         };
 
@@ -648,10 +727,17 @@ function askTouch1SendConfirmation(cardId, titleText, gen) {
 
         const yesBtn = box.querySelector('#elki-confirm-yes');
         const noBtn = box.querySelector('#elki-confirm-no');
-        const closeDealBtn = box.querySelector('#elki-confirm-close-deal');
-        if (yesBtn) yesBtn.addEventListener('click', () => finish(true));
-        if (noBtn) noBtn.addEventListener('click', () => finish('skip'));
-        if (closeDealBtn) closeDealBtn.addEventListener('click', () => finish('close_deal'));
+        const b1 = box.querySelector('#elki-t1-stage-1');
+        const b2 = box.querySelector('#elki-t1-stage-2');
+        const b3 = box.querySelector('#elki-t1-stage-3');
+        const b4 = box.querySelector('#elki-t1-stage-4');
+
+        if (yesBtn) yesBtn.addEventListener('click', () => finish({ action: 'send' }));
+        if (noBtn) noBtn.addEventListener('click', () => finish({ action: 'skip' }));
+        if (b1) b1.addEventListener('click', () => finish({ action: 'no_reply_stage', stage: 'touch1' }));
+        if (b2) b2.addEventListener('click', () => finish({ action: 'no_reply_stage', stage: 'touch2' }));
+        if (b3) b3.addEventListener('click', () => finish({ action: 'no_reply_stage', stage: 'touch3' }));
+        if (b4) b4.addEventListener('click', () => finish({ action: 'no_reply_stage', stage: 'close' }));
     });
 }
 
@@ -1116,7 +1202,8 @@ async function processNextCard(gen = runGeneration) {
             return;
         }
 
-        await queueSleep(250, gen);
+        await waitForBitrixChatHistoryLoaded(cardId, gen, 6000);
+        ensureQueueActive(gen);
 
         if (isNewMode) {
             if (hasSelfMessagesInBitrixChat()) {
@@ -1273,22 +1360,22 @@ async function processNextCard(gen = runGeneration) {
         }
         ensureQueueActive(gen);
 
-        if (answer === 'skip' || answer === false) {
-            console.log(`[Бот Bitrix] [Заявка ${cardId}] Выбрано «Нет» (Esc) — закрываем и идём дальше.`);
+        if (answer.action === 'skip') {
+            console.log(`[Бот Bitrix] [Заявка ${cardId}] [1 касание] Пропущено (Esc) — закрываем и идём дальше.`);
             await addHandledCardId(cardId);
             await closeChatAndCard();
             processNextCard(gen);
             return;
         }
 
-        if (answer === 'close_deal') {
-            console.log(`[Бот Bitrix] [Заявка ${cardId}] Выбрано «Нет и закрыть» (Ctrl+Esc) — без отправки, закрываем сделку.`);
+        if (answer.action === 'no_reply_stage') {
+            console.log(`[Бот Bitrix] [Заявка ${cardId}] [1 касание] Без ответа → стадия '${answer.stage}'.`);
             pressEscapeEverywhere();
             await queueSleep(500, gen);
             ensureQueueActive(gen);
 
-            const closed = await moveCardToStage('close', gen);
-            if (!closed) return;
+            const movedStage = await moveCardToStage(answer.stage, gen);
+            if (!movedStage) return;
             ensureQueueActive(gen);
 
             await addHandledCardId(cardId);

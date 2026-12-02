@@ -60,7 +60,7 @@ async function openBitrixChatForCard(cardId, clickAnswerIfPresent = false) {
     clickLikeUser(chatBtn);
 
     const started = Date.now();
-    let chatLoadedAt = 0;
+    let emptyContainerSince = 0;
 
     while (Date.now() - started < MESSENGER_WAIT_MS) {
         if (BOT_CONFIG.isPaused || !isScriptRunning || isStaleInstance()) return false;
@@ -77,6 +77,12 @@ async function openBitrixChatForCard(cardId, clickAnswerIfPresent = false) {
             }
         }
 
+        const hasMessages = findAllInAnyDocument('[data-testid="im-message-base-root"], .bx-im-message-base__wrap')
+            .some(isVisible);
+        if (hasMessages) {
+            return true;
+        }
+
         const ta = findAllInAnyDocument(SELECTORS.bitrix.messengerTextarea).find(isVisible);
         if (ta && !ta.disabled) {
             return true;
@@ -88,14 +94,16 @@ async function openBitrixChatForCard(cardId, clickAnswerIfPresent = false) {
             return true;
         }
 
-        if (!chatLoadedAt && findAllInAnyDocument(SELECTORS.bitrix.messengerOpened).some(isVisible)) {
-            chatLoadedAt = Date.now();
-        }
-        if (chatLoadedAt && (Date.now() - chatLoadedAt >= 800)) {
-            return true;
+        if (findAllInAnyDocument(SELECTORS.bitrix.messengerOpened).some(isVisible)) {
+            if (!emptyContainerSince) emptyContainerSince = Date.now();
+            if (Date.now() - emptyContainerSince >= 2500) {
+                return true;
+            }
+        } else {
+            emptyContainerSince = 0;
         }
 
-        await sleep(400);
+        await sleep(300);
     }
 
     return findAllInAnyDocument(SELECTORS.bitrix.messengerOpened).some(isVisible) ||
