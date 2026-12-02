@@ -809,7 +809,7 @@ function askTouch2SendConfirmation(cardId, titleText, gen) {
             'position:fixed',
             'left:20px',
             'top:25%',
-            'width:325px',
+            'width:330px',
             'z-index:2147483647',
             'background:#1c2129',
             'color:#fff',
@@ -821,15 +821,18 @@ function askTouch2SendConfirmation(cardId, titleText, gen) {
         ].join(';');
 
         box.innerHTML = `
-            <div style="font-weight:700;font-size:14px;margin-bottom:6px;">2 касание — делать рассылку?</div>
+            <div style="font-weight:700;font-size:14px;margin-bottom:6px;">2 касание — ожидание действия</div>
             <div style="font-size:12px;color:#cbd5e1;margin-bottom:8px;word-break:break-word;">${(titleText || cardId || '').replace(/</g, '&lt;')}</div>
-            <div style="font-size:11px;color:#93c5fd;margin-bottom:10px;">Enter → <b>Закрыто</b> · Ctrl+Esc → <b>3 касание</b></div>
+            <div style="font-size:11px;color:#93c5fd;margin-bottom:10px;">Enter → <b>Отправить и закрыть</b> · Ctrl+3 → <b>3 касание</b> · Ctrl+4 → <b>Не отправлять и закрыть</b></div>
             <div style="display:flex;gap:8px;margin-bottom:8px;">
                 <button id="elki-t2-send-close" type="button" style="flex:1;padding:8px;border:none;border-radius:6px;background:#25D366;color:#fff;font-weight:700;cursor:pointer;">Отправить и закрыть (Enter)</button>
-                <button id="elki-t2-skip" type="button" style="padding:8px 10px;border:none;border-radius:6px;background:#ef4444;color:#fff;font-weight:700;cursor:pointer;">Нет (Esc)</button>
+                <button id="elki-t2-skip" type="button" style="padding:8px 10px;border:none;border-radius:6px;background:#475569;color:#fff;font-weight:700;cursor:pointer;">Пропустить (Esc)</button>
             </div>
-            <button id="elki-t2-send-touch3" type="button" style="width:100%;padding:7px 8px;margin-bottom:8px;border:1px solid #2563eb;border-radius:6px;background:#172554;color:#bfdbfe;font-weight:700;font-size:12px;cursor:pointer;">Отправить и в 3 касание (Ctrl+Esc)</button>
-            <div style="font-size:11px;color:#94a3b8;">Enter — отправить и закрыть · Esc — пропустить · Ctrl+Esc — отправить и в 3 касание</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
+                <button id="elki-t2-send-touch3" type="button" style="padding:7px 8px;border:1px solid #2563eb;border-radius:6px;background:#172554;color:#bfdbfe;font-weight:700;font-size:11px;cursor:pointer;">→ 3 касание (Ctrl+3)</button>
+                <button id="elki-t2-close-only" type="button" style="padding:7px 8px;border:1px solid #7f1d1d;border-radius:6px;background:#450a0a;color:#fecaca;font-weight:700;font-size:11px;cursor:pointer;">Не отправлять и закрыть (Ctrl+4)</button>
+            </div>
+            <div style="font-size:11px;color:#94a3b8;">Enter — отправить и закрыть · Esc — пропустить · Ctrl+3 — в 3 касание · Ctrl+4 — не отправлять и закрыть</div>
         `;
 
         (document.body || document.documentElement).appendChild(box);
@@ -861,6 +864,20 @@ function askTouch2SendConfirmation(cardId, titleText, gen) {
                 finish(null);
                 return;
             }
+            if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+                if (e.code === 'Digit3' || e.code === 'Numpad3' || e.key === '3') {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    finish('send_touch3');
+                    return;
+                }
+                if (e.code === 'Digit4' || e.code === 'Numpad4' || e.key === '4') {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    finish('close_deal');
+                    return;
+                }
+            }
             if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter') {
                 e.preventDefault();
                 e.stopImmediatePropagation();
@@ -868,11 +885,7 @@ function askTouch2SendConfirmation(cardId, titleText, gen) {
             } else if (e.key === 'Escape' || e.code === 'Escape') {
                 e.preventDefault();
                 e.stopImmediatePropagation();
-                if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
-                    finish('send_touch3');
-                } else {
-                    finish('skip');
-                }
+                finish('skip');
             }
         };
 
@@ -893,9 +906,11 @@ function askTouch2SendConfirmation(cardId, titleText, gen) {
         const sendCloseBtn = box.querySelector('#elki-t2-send-close');
         const skipBtn = box.querySelector('#elki-t2-skip');
         const sendTouch3Btn = box.querySelector('#elki-t2-send-touch3');
+        const closeOnlyBtn = box.querySelector('#elki-t2-close-only');
         if (sendCloseBtn) sendCloseBtn.addEventListener('click', () => finish('send_close'));
         if (skipBtn) skipBtn.addEventListener('click', () => finish('skip'));
         if (sendTouch3Btn) sendTouch3Btn.addEventListener('click', () => finish('send_touch3'));
+        if (closeOnlyBtn) closeOnlyBtn.addEventListener('click', () => finish('close_deal'));
     });
 }
 
@@ -914,7 +929,7 @@ function askTouch3SendConfirmation(cardId, titleText, gen) {
             'position:fixed',
             'left:20px',
             'top:25%',
-            'width:325px',
+            'width:330px',
             'z-index:2147483647',
             'background:#1c2129',
             'color:#fff',
@@ -926,15 +941,15 @@ function askTouch3SendConfirmation(cardId, titleText, gen) {
         ].join(';');
 
         box.innerHTML = `
-            <div style="font-weight:700;font-size:14px;margin-bottom:6px;">3 касание — делать рассылку?</div>
+            <div style="font-weight:700;font-size:14px;margin-bottom:6px;">3 касание — ожидание действия</div>
             <div style="font-size:12px;color:#cbd5e1;margin-bottom:8px;word-break:break-word;">${(titleText || cardId || '').replace(/</g, '&lt;')}</div>
-            <div style="font-size:11px;color:#93c5fd;margin-bottom:10px;">Enter → <b>Отправить и закрыть</b> · Ctrl+Esc → <b>Закрыть без отправки</b></div>
+            <div style="font-size:11px;color:#93c5fd;margin-bottom:10px;">Enter → <b>Отправить и закрыть</b> · Ctrl+4 → <b>Не отправлять и закрыть</b></div>
             <div style="display:flex;gap:8px;margin-bottom:8px;">
                 <button id="elki-t3-send-close" type="button" style="flex:1;padding:8px;border:none;border-radius:6px;background:#25D366;color:#fff;font-weight:700;cursor:pointer;">Отправить и закрыть (Enter)</button>
-                <button id="elki-t3-skip" type="button" style="padding:8px 10px;border:none;border-radius:6px;background:#ef4444;color:#fff;font-weight:700;cursor:pointer;">Пропустить (Esc)</button>
+                <button id="elki-t3-skip" type="button" style="padding:8px 10px;border:none;border-radius:6px;background:#475569;color:#fff;font-weight:700;cursor:pointer;">Пропустить (Esc)</button>
             </div>
-            <button id="elki-t3-close-only" type="button" style="width:100%;padding:7px 8px;margin-bottom:8px;border:1px solid #7f1d1d;border-radius:6px;background:#450a0a;color:#fecaca;font-weight:700;font-size:12px;cursor:pointer;">Не отправлять и закрыть (Ctrl+Esc)</button>
-            <div style="font-size:11px;color:#94a3b8;">Enter — отправить и закрыть · Esc — пропустить · Ctrl+Esc — закрыть без отправки</div>
+            <button id="elki-t3-close-only" type="button" style="width:100%;padding:7px 8px;margin-bottom:8px;border:1px solid #7f1d1d;border-radius:6px;background:#450a0a;color:#fecaca;font-weight:700;font-size:12px;cursor:pointer;">Не отправлять и закрыть (Ctrl+4)</button>
+            <div style="font-size:11px;color:#94a3b8;">Enter — отправить и закрыть · Esc — пропустить · Ctrl+4 — не отправлять и закрыть</div>
         `;
 
         (document.body || document.documentElement).appendChild(box);
@@ -966,6 +981,14 @@ function askTouch3SendConfirmation(cardId, titleText, gen) {
                 finish(null);
                 return;
             }
+            if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+                if (e.code === 'Digit4' || e.code === 'Numpad4' || e.key === '4') {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    finish('close_deal');
+                    return;
+                }
+            }
             if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter') {
                 e.preventDefault();
                 e.stopImmediatePropagation();
@@ -973,11 +996,7 @@ function askTouch3SendConfirmation(cardId, titleText, gen) {
             } else if (e.key === 'Escape' || e.code === 'Escape') {
                 e.preventDefault();
                 e.stopImmediatePropagation();
-                if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
-                    finish('close_deal');
-                } else {
-                    finish('skip');
-                }
+                finish('skip');
             }
         };
 
@@ -1259,6 +1278,14 @@ async function processNextCard(gen = runGeneration) {
         ensureQueueActive(gen);
 
         if (isNewMode) {
+            if (hasSelfMessagesInBitrixChat()) {
+                console.log(`[Бот Bitrix] [Заявка ${cardId}] В чате уже есть наши сообщения — пропускаем.`);
+                await addHandledCardId(cardId);
+                await closeChatAndCard();
+                processNextCard(gen);
+                return;
+            }
+
             const smsAlreadySentInChat = hasOutgoingBitrixSmsInChat();
             if (smsAlreadySentInChat) {
                 console.log(`[Бот Bitrix] [Заявка ${cardId}] В чате найдено исходящее СМС из Битрикс24 — отправим сценарий без 1-го приветственного сообщения.`);
@@ -1334,9 +1361,25 @@ async function processNextCard(gen = runGeneration) {
             ensureQueueActive(gen);
 
             if (answer2 === 'skip') {
-                console.log(`[Бот Bitrix] [Заявка ${cardId}] [2 касание] Выбрано «Нет» (Esc) — закрываем и идём дальше.`);
+                console.log(`[Бот Bitrix] [Заявка ${cardId}] [2 касание] Пропущено (Esc) — закрываем и идём дальше.`);
                 await addHandledCardId(cardId);
                 await closeChatAndCard();
+                processNextCard(gen);
+                return;
+            }
+
+            if (answer2 === 'close_deal') {
+                console.log(`[Бот Bitrix] [Заявка ${cardId}] [2 касание] Выбрано «Не отправлять и закрыть» (Ctrl+4) — закрываем сделку.`);
+                pressEscapeEverywhere();
+                await queueSleep(500, gen);
+                ensureQueueActive(gen);
+
+                const closed2 = await moveCardToStage('close', gen);
+                if (!closed2) return;
+                ensureQueueActive(gen);
+
+                await addHandledCardId(cardId);
+                await returnToCRMAndEscape();
                 processNextCard(gen);
                 return;
             }
@@ -1379,7 +1422,7 @@ async function processNextCard(gen = runGeneration) {
             }
 
             if (answer3 === 'close_deal') {
-                console.log(`[Бот Bitrix] [Заявка ${cardId}] [3 касание] Выбрано «Не отправлять и закрыть» (Ctrl+Esc) — закрываем сделку.`);
+                console.log(`[Бот Bitrix] [Заявка ${cardId}] [3 касание] Выбрано «Не отправлять и закрыть» (Ctrl+4) — закрываем сделку.`);
                 pressEscapeEverywhere();
                 await queueSleep(500, gen);
                 ensureQueueActive(gen);
