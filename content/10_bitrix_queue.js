@@ -1259,14 +1259,6 @@ async function processNextCard(gen = runGeneration) {
         ensureQueueActive(gen);
 
         if (isNewMode) {
-            if (hasSelfMessagesInBitrixChat()) {
-                console.log(`[Бот Bitrix] [Заявка ${cardId}] В чате уже есть наши сообщения — пропускаем.`);
-                await addHandledCardId(cardId);
-                await closeChatAndCard();
-                processNextCard(gen);
-                return;
-            }
-
             const smsAlreadySentInChat = hasOutgoingBitrixSmsInChat();
             if (smsAlreadySentInChat) {
                 console.log(`[Бот Bitrix] [Заявка ${cardId}] В чате найдено исходящее СМС из Битрикс24 — отправим сценарий без 1-го приветственного сообщения.`);
