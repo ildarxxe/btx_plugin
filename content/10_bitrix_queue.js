@@ -1,6 +1,6 @@
 // =====================================================================================
 // МОДУЛЬ 10_bitrix_queue.js
-// BITRIX: ОЧЕРЕДЬ ЗАЯВОК (открыть заявку -> чат или СМС «Сообщение» -> пауза 4с/Esc -> отправка)
+// BITRIX: ОЧЕРЕДЬ ЗАЯВОК (открыть заявку -> чат или СМС «Сообщение» -> модалка ожидания -> отправка)
 // =====================================================================================
 
 const LEFT_CONFIRM_MODAL_ID = 'elki-touch1-left-confirm-modal';
@@ -499,48 +499,68 @@ async function sendFirstGreetingViaDealSmsTab(cardId, gen) {
     return true;
 }
 
-function waitBeforeFirstNewMessageWithEsc(cardId, titleText, gen, delayMs = 4000) {
+async function exitChatToDetailsThenList(gen) {
+    ensureQueueActive(gen);
+    pressEscapeEverywhere();
+    await queueSleep(600, gen);
+    pressEscapeEverywhere();
+    await queueSleep(600, gen);
+}
+
+function askNewSendConfirmation(cardId, titleText, smsAlreadySentInChat, gen) {
     return new Promise((resolve) => {
+        removeLeftConfirmModal();
         removeNewSkipBanner();
 
         if (!isRunActive(gen)) {
-            resolve({ skipped: false, aborted: true });
+            resolve(null);
             return;
         }
 
         const box = document.createElement('div');
-        box.id = NEW_SKIP_TOAST_ID;
+        box.id = LEFT_CONFIRM_MODAL_ID;
         box.style.cssText = [
             'position:fixed',
             'left:20px',
             'top:25%',
-            'width:310px',
+            'width:335px',
             'z-index:2147483647',
             'background:#1c2129',
             'color:#fff',
             'border:1px solid #384152',
             'border-radius:10px',
-            'padding:12px 14px',
+            'padding:14px',
             'box-shadow:0 8px 24px rgba(0,0,0,0.35)',
-            'font:13px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif'
+            'font:13px/1.45 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif'
         ].join(';');
 
-        const secLabel = Math.max(1, Math.round(delayMs / 1000));
+        const smsNote = smsAlreadySentInChat
+            ? '<div style="font-size:11px;color:#fbbf24;margin-bottom:6px;">Найдено исходящее СМС — 1-е приветствие будет пропущено</div>'
+            : '';
+
         box.innerHTML = `
-            <div style="font-weight:700;font-size:13px;margin-bottom:4px;">Пауза перед отправкой (${secLabel} сек)</div>
+            <div style="font-weight:700;font-size:14px;margin-bottom:6px;">Новые — ожидание действия</div>
             <div style="font-size:12px;color:#cbd5e1;margin-bottom:6px;word-break:break-word;">${(titleText || cardId || '').replace(/</g, '&lt;')}</div>
-            <div style="font-size:11px;color:#fbbf24;">Нажмите <b>Esc</b>, чтобы пропустить заявку</div>
+            ${smsNote}
+            <div style="display:flex;gap:8px;margin-bottom:8px;">
+                <button id="elki-new-send" type="button" style="flex:1;padding:8px;border:none;border-radius:6px;background:#25D366;color:#fff;font-weight:700;cursor:pointer;">Отправить (Enter)</button>
+                <button id="elki-new-skip" type="button" style="flex:1;padding:8px;border:none;border-radius:6px;background:#475569;color:#fff;font-weight:700;cursor:pointer;">Пропустить (Esc)</button>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
+                <button id="elki-new-stage-1" type="button" style="padding:6px 8px;border:1px solid #334155;border-radius:6px;background:#0f172a;color:#e2e8f0;font-weight:600;font-size:11px;cursor:pointer;">Без ответа → 1 кас. (Ctrl+1)</button>
+                <button id="elki-new-stage-2" type="button" style="padding:6px 8px;border:1px solid #334155;border-radius:6px;background:#0f172a;color:#e2e8f0;font-weight:600;font-size:11px;cursor:pointer;">Без ответа → 2 кас. (Ctrl+2)</button>
+                <button id="elki-new-stage-3" type="button" style="padding:6px 8px;border:1px solid #334155;border-radius:6px;background:#0f172a;color:#e2e8f0;font-weight:600;font-size:11px;cursor:pointer;">Без ответа → 3 кас. (Ctrl+3)</button>
+                <button id="elki-new-stage-4" type="button" style="padding:6px 8px;border:1px solid #7f1d1d;border-radius:6px;background:#450a0a;color:#fecaca;font-weight:600;font-size:11px;cursor:pointer;">Без ответа → Закрыто (Ctrl+4)</button>
+            </div>
+            <div style="font-size:11px;color:#94a3b8;">Enter — отправить · Esc — пропустить · Ctrl+1..4 — без ответа в стадию</div>
         `;
 
         (document.body || document.documentElement).appendChild(box);
 
         let settled = false;
-        let timerId = null;
         let pollId = null;
 
-        const cleanup = () => {
-            clearTimeout(timerId);
-            clearInterval(pollId);
+        const cleanupDocs = () => {
             window.removeEventListener('keydown', onKeyDown, true);
             document.removeEventListener('keydown', onKeyDown, true);
             try {
@@ -548,25 +568,56 @@ function waitBeforeFirstNewMessageWithEsc(cardId, titleText, gen, delayMs = 4000
                     getAllDocuments().forEach(d => d.removeEventListener('keydown', onKeyDown, true));
                 }
             } catch (e) {}
-            removeNewSkipBanner();
         };
 
-        const finish = (result) => {
+        const finish = (answer) => {
             if (settled) return;
             settled = true;
-            cleanup();
-            resolve(result);
+            clearInterval(pollId);
+            cleanupDocs();
+            removeLeftConfirmModal();
+            resolve(answer);
         };
 
         const onKeyDown = (e) => {
             if (!isRunActive(gen)) {
-                finish({ skipped: false, aborted: true });
+                finish(null);
                 return;
             }
-            if (e.key === 'Escape' || e.code === 'Escape') {
+            if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+                if (e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1') {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    finish({ action: 'no_reply_stage', stage: 'touch1' });
+                    return;
+                }
+                if (e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2') {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    finish({ action: 'no_reply_stage', stage: 'touch2' });
+                    return;
+                }
+                if (e.code === 'Digit3' || e.code === 'Numpad3' || e.key === '3') {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    finish({ action: 'no_reply_stage', stage: 'touch3' });
+                    return;
+                }
+                if (e.code === 'Digit4' || e.code === 'Numpad4' || e.key === '4') {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    finish({ action: 'no_reply_stage', stage: 'close' });
+                    return;
+                }
+            }
+            if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter') {
                 e.preventDefault();
                 e.stopImmediatePropagation();
-                finish({ skipped: true, aborted: false });
+                finish({ action: 'send' });
+            } else if (e.key === 'Escape' || e.code === 'Escape') {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                finish({ action: 'skip' });
             }
         };
 
@@ -580,22 +631,24 @@ function waitBeforeFirstNewMessageWithEsc(cardId, titleText, gen, delayMs = 4000
 
         pollId = setInterval(() => {
             if (!isRunActive(gen)) {
-                finish({ skipped: false, aborted: true });
+                finish(null);
             }
-        }, 100);
+        }, 150);
 
-        timerId = setTimeout(() => {
-            finish({ skipped: false, aborted: false });
-        }, delayMs);
+        const sendBtn = box.querySelector('#elki-new-send');
+        const skipBtn = box.querySelector('#elki-new-skip');
+        const b1 = box.querySelector('#elki-new-stage-1');
+        const b2 = box.querySelector('#elki-new-stage-2');
+        const b3 = box.querySelector('#elki-new-stage-3');
+        const b4 = box.querySelector('#elki-new-stage-4');
+
+        if (sendBtn) sendBtn.addEventListener('click', () => finish({ action: 'send' }));
+        if (skipBtn) skipBtn.addEventListener('click', () => finish({ action: 'skip' }));
+        if (b1) b1.addEventListener('click', () => finish({ action: 'no_reply_stage', stage: 'touch1' }));
+        if (b2) b2.addEventListener('click', () => finish({ action: 'no_reply_stage', stage: 'touch2' }));
+        if (b3) b3.addEventListener('click', () => finish({ action: 'no_reply_stage', stage: 'touch3' }));
+        if (b4) b4.addEventListener('click', () => finish({ action: 'no_reply_stage', stage: 'close' }));
     });
-}
-
-async function exitChatToDetailsThenList(gen) {
-    ensureQueueActive(gen);
-    pressEscapeEverywhere();
-    await queueSleep(600, gen);
-    pressEscapeEverywhere();
-    await queueSleep(600, gen);
 }
 
 function askTouch1SendConfirmation(cardId, titleText, gen) {
@@ -1219,18 +1272,34 @@ async function processNextCard(gen = runGeneration) {
                 console.log(`[Бот Bitrix] [Заявка ${cardId}] В чате найдено исходящее СМС из Битрикс24 — отправим сценарий без 1-го приветственного сообщения.`);
             }
 
-            console.log(`[Бот Bitrix] [Заявка ${cardId}] 3. Пауза 4 сек перед отправкой (Esc для пропуска)...`);
-            const waitRes = await waitBeforeFirstNewMessageWithEsc(cardId, cardTitleText, gen, 4000);
-            if (waitRes.aborted) {
-                console.warn(`[Бот Bitrix] [Заявка ${cardId}] Пауза прервана (aborted=true).`);
+            console.log(`[Бот Bitrix] [Заявка ${cardId}] 3. Ожидание действия пользователя (Enter / Esc / Ctrl+1..4)...`);
+            const answerNew = await askNewSendConfirmation(cardId, cardTitleText, smsAlreadySentInChat, gen);
+            if (answerNew === null) {
+                removeLeftConfirmModal();
                 return;
             }
             ensureQueueActive(gen);
 
-            if (waitRes.skipped) {
-                console.log(`[Бот Bitrix] [Заявка ${cardId}] Пропущена по Esc перед первым сообщением.`);
+            if (answerNew.action === 'skip') {
+                console.log(`[Бот Bitrix] [Заявка ${cardId}] [Новые] Пропущена по Esc.`);
                 await addHandledCardId(cardId);
                 await exitChatToDetailsThenList(gen);
+                processNextCard(gen);
+                return;
+            }
+
+            if (answerNew.action === 'no_reply_stage') {
+                console.log(`[Бот Bitrix] [Заявка ${cardId}] [Новые] Без ответа → стадия '${answerNew.stage}'.`);
+                pressEscapeEverywhere();
+                await queueSleep(500, gen);
+                ensureQueueActive(gen);
+
+                const movedStage = await moveCardToStage(answerNew.stage, gen);
+                if (!movedStage) return;
+                ensureQueueActive(gen);
+
+                await addHandledCardId(cardId);
+                await returnToCRMAndEscape();
                 processNextCard(gen);
                 return;
             }
