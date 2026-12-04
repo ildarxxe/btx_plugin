@@ -3,6 +3,8 @@
 // BITRIX: СМЕНА СТАДИИ (1 касание / 2 касание / 3 касание / Закрыть), модальное окно, «Сохранить»
 // =====================================================================================
 
+const TOUCH1_STAGE_GM_KEY = 'btx_touch1_target_stage';
+
 function ensureStageActive(gen) {
     if (typeof isRunActive === 'function' && !isRunActive(gen)) {
         throw new Error('BOT_ABORTED');
@@ -95,14 +97,55 @@ async function waitForVisibleDocElement(selector, timeout = 8000, gen = null) {
 }
 
 function normalizeTouch1TargetStage(val) {
-    if (val === 'touch2' || val === 'C13:UC_LOXVY8') return 'touch2';
-    if (val === 'close' || val === 'won' || val === 'lose' || val === 'C13:WON' || val === 'C13:LOSE') return 'close';
-    return 'touch3';
+    const str = String(val || '').trim().toLowerCase();
+    if (str === 'touch2' || val === 'C13:UC_LOXVY8' || str === '2 касание') return 'touch2';
+    if (str === 'touch3' || val === 'C13:UC_VA6RW8' || str === '3 касание') return 'touch3';
+    if (
+        str === 'close' ||
+        str === 'won' ||
+        str === 'lose' ||
+        val === 'C13:WON' ||
+        val === 'C13:LOSE' ||
+        str === 'закрыть' ||
+        str === 'закрыто'
+    ) {
+        return 'close';
+    }
+    return 'close';
 }
 
 function getTouch1TargetStage() {
-    const raw = (typeof BOT_CONFIG !== 'undefined' && BOT_CONFIG.touch1TargetStage) || 'touch3';
+    const raw = (typeof BOT_CONFIG !== 'undefined' && BOT_CONFIG.touch1TargetStage) || 'close';
     return normalizeTouch1TargetStage(raw);
+}
+
+async function loadSavedTouch1TargetStage() {
+    let loaded = null;
+    try {
+        if (typeof GM_getValue === 'function') {
+            const gmVal = GM_getValue(TOUCH1_STAGE_GM_KEY, null);
+            if (gmVal) loaded = gmVal;
+        }
+    } catch (e) {
+        console.warn('[Бот CRM] Ошибка чтения GM_getValue для touch1TargetStage:', e);
+    }
+
+    try {
+        if (!loaded && typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local && typeof STORAGE_KEY !== 'undefined') {
+            const st = await chrome.storage.local.get([STORAGE_KEY]);
+            if (st && st[STORAGE_KEY] && st[STORAGE_KEY].touch1TargetStage) {
+                loaded = st[STORAGE_KEY].touch1TargetStage;
+            }
+        }
+    } catch (e) {
+        console.warn('[Бот CRM] Ошибка чтения chrome.storage.local для touch1TargetStage:', e);
+    }
+
+    const normalized = normalizeTouch1TargetStage(loaded || 'close');
+    if (typeof BOT_CONFIG !== 'undefined') {
+        BOT_CONFIG.touch1TargetStage = normalized;
+    }
+    return normalized;
 }
 
 async function setTouch1TargetStage(stageVal) {
@@ -111,17 +154,21 @@ async function setTouch1TargetStage(stageVal) {
         BOT_CONFIG.touch1TargetStage = normalized;
     }
     try {
-        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local && typeof STORAGE_KEY !== 'undefined') {
             const st = await chrome.storage.local.get([STORAGE_KEY]);
             const prev = (st && st[STORAGE_KEY] && typeof st[STORAGE_KEY] === 'object') ? st[STORAGE_KEY] : {};
             await chrome.storage.local.set({ [STORAGE_KEY]: { ...prev, touch1TargetStage: normalized } });
         }
-    } catch (e) {}
+    } catch (e) {
+        console.warn('[Бот CRM] Не удалось сохранить touch1TargetStage в chrome.storage.local:', e);
+    }
     try {
         if (typeof GM_setValue === 'function') {
-            GM_setValue('btx_touch1_target_stage', normalized);
+            GM_setValue(TOUCH1_STAGE_GM_KEY, normalized);
         }
-    } catch (e) {}
+    } catch (e) {
+        console.warn('[Бот CRM] Не удалось сохранить touch1TargetStage в GM_setValue:', e);
+    }
     console.log(`[Бот CRM] Выбрана стадия после «1 касания»: ${normalized}`);
     if (typeof showBotToast === 'function') {
         const labels = { touch2: '2 касание', touch3: '3 касание', close: 'Закрыть' };
@@ -129,8 +176,12 @@ async function setTouch1TargetStage(stageVal) {
     }
     return normalized;
 }
+
 window.setTouch1TargetStage = setTouch1TargetStage;
 window.getTouch1TargetStage = getTouch1TargetStage;
+window.loadSavedTouch1TargetStage = loadSavedTouch1TargetStage;
+
+loadSavedTouch1TargetStage();
 
 async function handleCloseDealStageFlow(gen) {
     ensureStageActive(gen);
@@ -183,14 +234,14 @@ async function moveCardToStage(stageKey, gen = (typeof runGeneration !== 'undefi
     ensureStageActive(gen);
     await stageSleep(800, gen);
 
-    const resolvedKey = stageKey === 'touch1_target' ? getTouch1TargetStage() : stageKey;
+    const resolvedKey = stageKey === 'touch1_target' ? getTouch1TargetStage() : normalizeTouch1TargetStage(stageKey);
 
     if (resolvedKey === 'close') {
         return await handleCloseDealStageFlow(gen);
     }
 
-    let stageSelector = SELECTORS.bitrix.stageTouch1;
-    let stageName = '1 касание';
+    let stageSelector = SELECTORS.bitrix.stageClose;
+    let stageName = 'Закрыть';
 
     if (resolvedKey === 'touch3') {
         stageSelector = SELECTORS.bitrix.stageTouch3;
@@ -198,6 +249,9 @@ async function moveCardToStage(stageKey, gen = (typeof runGeneration !== 'undefi
     } else if (resolvedKey === 'touch2') {
         stageSelector = SELECTORS.bitrix.stageTouch2;
         stageName = '2 касание';
+    } else if (resolvedKey === 'touch1') {
+        stageSelector = SELECTORS.bitrix.stageTouch1;
+        stageName = '1 касание';
     }
 
     const stageBtn = await waitForStageButton(stageSelector, 8000, gen);
@@ -351,6 +405,7 @@ async function fillAndSubmitModalForm(opts = {}) {
     }
 
     ensureStageActive(gen);
+    console.log('[Бот CRM] Нажимаем «Сохранить» в модалке смены стадии...');
     triggerRealClick(saveBtn);
     await stageSleep(1800, gen);
 
@@ -367,7 +422,11 @@ function findSaveButton(form) {
         || findInAnyDocument('#progressbar-entity-editor');
 
     if (popup) {
-        const popupSave = popup.querySelector('.crm-entity-popup-fill-required-fields-btns .ui-btn.ui-btn-primary, .ui-btn.ui-btn-primary');
+        const buttons = Array.from(popup.querySelectorAll('button, a.ui-btn, span.ui-btn, .ui-btn'));
+        const labeledSave = buttons.find(b => isVisible(b) && /^(сохранить|save)$/i.test((b.innerText || '').trim()));
+        if (labeledSave) return labeledSave;
+
+        const popupSave = popup.querySelector('.crm-entity-popup-fill-required-fields-btns .ui-btn.ui-btn-primary');
         if (popupSave) return popupSave;
     }
 
@@ -378,7 +437,7 @@ function findSaveButton(form) {
 
     const doc = (form && form.ownerDocument) || document;
     const candidates = Array.from(doc.querySelectorAll('button, a.ui-btn, span.ui-btn, .ui-btn'));
-    return candidates.find(b => /^(сохранить|save)$/i.test((b.innerText || '').trim())) || null;
+    return candidates.find(b => isVisible(b) && /^(сохранить|save)$/i.test((b.innerText || '').trim())) || null;
 }
 
 async function selectDropdownOption(container, optionText, gen = null) {
