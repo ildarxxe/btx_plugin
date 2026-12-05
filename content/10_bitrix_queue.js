@@ -340,30 +340,24 @@ function hasSentSmsInDealTimeline() {
 
 function dealHasClientPhoneNumber() {
     const phoneEls = findAllInAnyDocument(
+        '.crm-entity-widget-client-contact-phone, ' +
         `${SELECTORS.bitrix.phoneWidget}, a[href^="tel:"], [data-cid="PHONE"] .crm-entity-widget-content-block-inner`
     );
 
     for (const el of phoneEls) {
+        const titleAttr = (el.getAttribute && el.getAttribute('title')) || '';
         const href = (el.getAttribute && el.getAttribute('href')) || '';
-        const raw = href.startsWith('tel:') ? href.slice(4) : (el.innerText || el.textContent || '');
+        const textVal = el.innerText || el.textContent || '';
+        const raw = titleAttr || (href.startsWith('tel:') ? href.slice(4) : textVal);
         const digits = String(raw).replace(/\D/g, '');
         if (digits.length >= 7) {
             return true;
         }
     }
 
-    const clientBlocks = findAllInAnyDocument('.crm-entity-widget-client-block, .crm-entity-widget-content-block-inner-phone');
-    for (const block of clientBlocks) {
-        const txt = (block.innerText || block.textContent || '');
-        const phoneMatch = txt.match(/(?:\+?\d[\d\s\-()]{6,}\d)/);
-        if (phoneMatch) {
-            const digits = phoneMatch[0].replace(/\D/g, '');
-            if (digits.length >= 7) return true;
-        }
-    }
-
     return false;
 }
+window.dealHasClientPhoneNumber = dealHasClientPhoneNumber;
 
 async function insertSingleTextIntoSmsEditor(editor, text, gen = runGeneration) {
     ensureQueueActive(gen);
