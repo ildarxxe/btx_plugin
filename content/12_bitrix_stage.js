@@ -98,6 +98,7 @@ async function waitForVisibleDocElement(selector, timeout = 8000, gen = null) {
 
 function normalizeTouch1TargetStage(val) {
     const str = String(val || '').trim().toLowerCase();
+    if (str === 'touch1' || val === 'C13:UC_QUTSPY' || str === '1 касание') return 'touch1';
     if (str === 'touch2' || val === 'C13:UC_LOXVY8' || str === '2 касание') return 'touch2';
     if (str === 'touch3' || val === 'C13:UC_VA6RW8' || str === '3 касание') return 'touch3';
     if (
@@ -111,12 +112,14 @@ function normalizeTouch1TargetStage(val) {
     ) {
         return 'close';
     }
-    return 'close';
+    // Неизвестное значение НЕ должно молча закрывать сделку
+    console.warn('[Бот CRM] Неизвестная стадия:', val);
+    return null;
 }
 
 function getTouch1TargetStage() {
     const raw = (typeof BOT_CONFIG !== 'undefined' && BOT_CONFIG.touch1TargetStage) || 'close';
-    return normalizeTouch1TargetStage(raw);
+    return normalizeTouch1TargetStage(raw) || 'close';
 }
 
 async function loadSavedTouch1TargetStage() {
@@ -235,6 +238,11 @@ async function moveCardToStage(stageKey, gen = (typeof runGeneration !== 'undefi
     await stageSleep(800, gen);
 
     const resolvedKey = stageKey === 'touch1_target' ? getTouch1TargetStage() : normalizeTouch1TargetStage(stageKey);
+
+    if (!resolvedKey) {
+        showAlert(`Неизвестная стадия '${stageKey}' — сделка не тронута.`);
+        return false;
+    }
 
     if (resolvedKey === 'close') {
         return await handleCloseDealStageFlow(gen);
