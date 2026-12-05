@@ -351,10 +351,12 @@ function dealHasClientPhoneNumber() {
         const raw = titleAttr || (href.startsWith('tel:') ? href.slice(4) : textVal);
         const digits = String(raw).replace(/\D/g, '');
         if (digits.length >= 7) {
+            console.log('[DBG Phone] Найден телефон:', raw.trim(), '| элементов найдено:', phoneEls.length);
             return true;
         }
     }
 
+    console.warn('[DBG Phone] Телефон НЕ найден. Элементов по селектору:', phoneEls.length);
     return false;
 }
 window.dealHasClientPhoneNumber = dealHasClientPhoneNumber;
