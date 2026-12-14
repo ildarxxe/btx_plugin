@@ -177,11 +177,79 @@
         controlsWrap.append(resetQueueBtn, closeBtn);
         topBar.append(titleSpan, controlsWrap);
 
+        // --- Полоса «Экспорт продаж в Excel» (модуль 34_sales_export.js) ---
+        const exportBar = document.createElement('div');
+        exportBar.style.cssText = [
+            'display:flex',
+            'gap:6px',
+            'padding:8px 12px',
+            'background:#eef1f5',
+            'border-bottom:1px solid #d4d8df'
+        ].join(';');
+
+        const exportBtn = document.createElement('button');
+        exportBtn.type = 'button';
+        exportBtn.id = 'elki-sales-export-btn';
+        exportBtn.textContent = '📊 Экспорт продаж в Excel';
+        exportBtn.title = 'Берёт карточки из колонок канбана, открывает детали, собирает дату продажи и скачивает .xlsx';
+        exportBtn.style.cssText = [
+            'flex:1',
+            'padding:8px 10px',
+            'border:none',
+            'border-radius:6px',
+            'background:#2f6fed',
+            'color:#fff',
+            'font:600 13px/1.2 sans-serif',
+            'cursor:pointer'
+        ].join(';');
+
+        const exportStopBtn = document.createElement('button');
+        exportStopBtn.type = 'button';
+        exportStopBtn.textContent = 'Стоп';
+        exportStopBtn.title = 'Остановить экспорт (то, что уже собрано, сохранится в файл)';
+        exportStopBtn.style.cssText = [
+            'display:none',
+            'padding:8px 12px',
+            'border:none',
+            'border-radius:6px',
+            'background:#e53e3e',
+            'color:#fff',
+            'font:600 13px/1.2 sans-serif',
+            'cursor:pointer'
+        ].join(';');
+
+        const EXPORT_BTN_TEXT = exportBtn.textContent;
+        const setExportUiBusy = (busy) => {
+            exportBtn.disabled = busy;
+            exportBtn.style.opacity = busy ? '0.8' : '1';
+            exportBtn.style.cursor = busy ? 'default' : 'pointer';
+            exportStopBtn.style.display = busy ? 'block' : 'none';
+            if (!busy) exportBtn.textContent = EXPORT_BTN_TEXT;
+        };
+
+        exportBtn.addEventListener('click', () => {
+            if (typeof startSalesExport !== 'function') {
+                showBotToast('Модуль экспорта (34_sales_export.js) не подключён', true);
+                return;
+            }
+            setExportUiBusy(true);
+            exportBtn.textContent = 'Экспорт: подготовка…';
+            startSalesExport({
+                onProgress: (p) => { exportBtn.textContent = '⏳ ' + p.text; },
+                onFinish: () => setExportUiBusy(false)
+            });
+        });
+        exportStopBtn.addEventListener('click', () => {
+            if (typeof stopSalesExport === 'function') stopSalesExport();
+            exportBtn.textContent = 'Останавливаю…';
+        });
+        exportBar.append(exportBtn, exportStopBtn);
+
         const iframe = document.createElement('iframe');
         iframe.id = FRAME_ID;
         iframe.style.cssText = 'width:100%;flex:1;border:none;background:#f9f9fb;';
 
-        drawer.append(topBar, iframe);
+        drawer.append(topBar, exportBar, iframe);
         document.body.append(toggleBtn, drawer);
 
         toggleBtn.addEventListener('click', () => setDrawerOpen(!isOpen));
